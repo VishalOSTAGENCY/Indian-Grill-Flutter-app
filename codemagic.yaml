@@ -1,0 +1,78 @@
+# Codemagic CI/CD — build Indian Grill without a local Mac.
+#
+# One-time setup in the Codemagic dashboard (Settings):
+#   1. Connect this repository.
+#   2. iOS code signing: add an App Store Connect API key integration and
+#      register the bundle id `agency.ost.restaurantMobileApp` (automatic
+#      signing). This provides the cert + provisioning profile.
+#   3. (Android) upload a keystore and reference it in an env group `keystore`.
+#   4. Create env groups referenced below and add the recipients/keys.
+#
+# Then push to the repo (or run manually) — Codemagic builds on a macOS runner.
+
+workflows:
+  # -------------------------------------------------------------------------
+  ios-production:
+    name: iOS · Production (App Store)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: IndianGrill ASC Key   # name of your ASC API key integration
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: agency.ost.restaurantMobileApp
+      vars:
+        APP_FLAVOR: "prod"
+    scripts:
+      - name: Flutter pub get
+        script: flutter pub get
+      - name: Install CocoaPods
+        script: cd ios && pod install
+      - name: Set up signing
+        script: xcode-project use-profiles
+      - name: Flutter analyze
+        script: flutter analyze
+      - name: Flutter test
+        script: flutter test
+      - name: Build IPA (prod flavor)
+        script: |
+          flutter build ipa --release \
+            --dart-define=FLAVOR=$APP_FLAVOR \
+            --export-options-plist=/Users/builder/export_options.plist
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+
+  # -------------------------------------------------------------------------
+  android-production:
+    name: Android · Production (AAB)
+    instance_type: linux_x2
+    max_build_duration: 60
+    environment:
+      flutter: stable
+      groups:
+        - keystore            # KEYSTORE_PATH, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
+      vars:
+        APP_FLAVOR: "prod"
+    scripts:
+      - name: Flutter pub get
+        script: flutter pub get
+      - name: Flutter analyze
+        script: flutter analyze
+      - name: Flutter test
+        script: flutter test
+      - name: Build AAB (prod flavor)
+        script: |
+          flutter build appbundle --release \
+            --dart-define=FLAVOR=$APP_FLAVOR
+    artifacts:
+      - build/app/outputs/bundle/release/*.aab
+      - build/app/outputs/flutter-apk/*.apk
